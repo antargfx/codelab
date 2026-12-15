@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#FF7033" />
+  <title>Qwen 3 1.7B — Offline AI Chat</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon"><i class="fa-solid fa-microchip"></i></div>
+          <div>
+            <h1>Qwen 3 Local</h1>
+            <span class="brand-sub">1.7B Offline WebGPU</span>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="closeSidebarBtn" aria-label="Close sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <button class="btn-primary new-chat-btn" id="newChatBtn">
+        <i class="fa-solid fa-plus"></i> New Chat
+      </button>
+
+      <div class="sidebar-section">
+        <div class="section-label">Model & Engine</div>
+        <label class="field-label" for="modelSelect">Select Model</label>
+        <select id="modelSelect" class="select-input">
+          <option value="Qwen3-1.7B-q4f16_1-MLC" selected>Qwen3 1.7B (q4f16 — Recommended)</option>
+          <option value="Qwen3-1.7B-q4f32_1-MLC">Qwen3 1.7B (q4f32 — Fallback)</option>
+          <option value="Qwen3-0.6B-q4f16_1-MLC">Qwen3 0.6B (q4f16 — Lightweight)</option>
+        </select>
+
+        <button class="btn-load" id="loadModelBtn">
+          <i class="fa-solid fa-download"></i> Load / Cache Model
+        </button>
+
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="progressBarFill"></div>
+          </div>
+          <div class="progress-text" id="progressText">Initializing...</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-label">Generation Settings</div>
+        <label class="toggle-row">
+          <span><i class="fa-solid fa-brain"></i> Thinking Mode</span>
+          <input type="checkbox" id="thinkingToggle" checked />
+        </label>
+
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>Temperature</span>
+            <span id="tempValue">0.6</span>
+          </div>
+          <input type="range" id="tempSlider" min="0.1" max="1.2" step="0.1" value="0.6" />
+        </div>
+
+        <label class="field-label" for="systemPromptInput">System Prompt</label>
+        <textarea id="systemPromptInput" class="mini-textarea" rows="2">You are a helpful, concise, and accurate offline AI assistant.</textarea>
+      </div>
+
+      <div class="sidebar-section history-section">
+        <div class="section-label-row">
+          <span class="section-label">Saved Chats</span>
+          <button class="text-btn" id="clearHistoryBtn" title="Delete all saved chats">
+            <i class="fa-solid fa-trash-can"></i> Clear
+          </button>
+        </div>
+        <div class="chat-history-list" id="chatHistoryList"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="footer-btn" id="themeToggleBtn">
+          <i class="fa-solid fa-moon"></i> <span>Dark Mode</span>
+        </button>
+        <button class="footer-btn danger" id="clearCacheBtn" title="Clear cached model weights from browser storage">
+          <i class="fa-solid fa-broom"></i> <span>Clear Cache</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop hidden" id="sidebarBackdrop"></div>
+
+    <!-- Main Chat Area -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="openSidebarBtn" aria-label="Open sidebar">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div class="status-pill" id="modelStatusPill">
+            <span class="status-dot idle" id="statusDot"></span>
+            <span id="modelStatusText">Model not loaded</span>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="net-pill" id="networkStatusPill">
+            <i class="fa-solid fa-wifi"></i> <span>Online</span>
+          </div>
+          <div class="speed-pill hidden" id="speedPill">
+            <i class="fa-solid fa-gauge-high"></i> <span id="speedText">0 tok/s</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="webgpu-warning hidden" id="webgpuWarning">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <span>WebGPU is not available in this browser. Please use Chrome 113+, Edge 113+, or Safari 18+ on a GPU-enabled device over HTTPS or localhost.</span>
+      </div>
+
+      <section class="chat-container" id="chatContainer">
+        <div class="welcome-screen" id="welcomeScreen">
+          <div class="welcome-badge"><i class="fa-solid fa-bolt"></i> 100% In-Browser Offline AI</div>
+          <h2>Chat with Qwen 3 (1.7B) Privately</h2>
+          <p>Runs locally on your GPU via WebGPU. Load the model once to cache it in your browser, then disconnect the internet and keep chatting offline.</p>
+
+          <div class="quick-prompts">
+            <button class="prompt-card" data-prompt="Explain how WebGPU runs large language models offline in simple terms.">
+              <i class="fa-solid fa-microchip"></i>
+              <span>Explain how offline WebGPU LLMs work</span>
+            </button>
+            <button class="prompt-card" data-prompt="Write a clean JavaScript function to debounce user input with an example.">
+              <i class="fa-solid fa-code"></i>
+              <span>Write a JS debounce function</span>
+            </button>
+            <button class="prompt-card" data-prompt="Give me 5 productive micro-habits I can start today.">
+              <i class="fa-solid fa-list-check"></i>
+              <span>5 productive micro-habits</span>
+            </button>
+            <button class="prompt-card" data-prompt="Solve step by step: If a train travels 180 km in 2 hours and 15 minutes, what is its average speed in km/h?">
+              <i class="fa-solid fa-calculator"></i>
+              <span>Solve a step-by-step math problem</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="messages-list" id="messagesList"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="composer-box">
+          <textarea
+            id="userInput"
+            rows="1"
+            placeholder="Message Qwen 3 1.7B... (Shift+Enter for new line)"
+            aria-label="Chat message input"
+          ></textarea>
+          <div class="composer-actions">
+            <button class="send-btn stop-btn hidden" id="stopBtn" title="Stop generating">
+              <i class="fa-solid fa-stop"></i>
+            </button>
+            <button class="send-btn" id="sendBtn" title="Send message">
+              <i class="fa-solid fa-paper-plane"></i>
+            </button>
+          </div>
+        </div>
+        <div class="composer-note">
+          <i class="fa-solid fa-shield-halved"></i> Zero server calls after model caching — all prompts stay on your device.
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

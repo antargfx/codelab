@@ -1,0 +1,9 @@
+{
+  "name": "Qwen 3 1.7B Offline Chat",
+  "short_name": "Qwen 3 Local",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#fff8f4",
+  "theme_color": "#FF7033",
+  "description": "Offline ChatGPT/Gemini-style AI assistant powered by Qwen 3 1.7B via WebGPU."
+}
