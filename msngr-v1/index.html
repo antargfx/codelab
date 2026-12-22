@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Private Messenger</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <section id="gate" class="gate card">
+      <div class="brand"><span class="brand-mark">M</span><div><h1>Private Messenger</h1><p>Peer-to-peer • encrypted chat</p></div></div>
+      <p class="intro">Create a room or join an existing room using the same four-digit PIN.</p>
+      <label for="pin">Room PIN</label>
+      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits">
+      <div class="actions"><button id="createBtn">Create room</button><button id="joinBtn" class="secondary">Join room</button></div>
+      <p id="gateStatus" class="status" role="status">One person creates the room; the other joins with the same PIN.</p>
+      <p class="warning">A four-digit PIN has only 10,000 possibilities. It is not suitable for highly sensitive conversations. Use a private, temporary PIN and do not reuse it.</p>
+    </section>
+
+    <section id="chat" class="chat card hidden">
+      <header class="chat-head">
+        <div class="brand"><span class="brand-mark">M</span><div><h1>Private Messenger</h1><p id="connectionState">Connecting…</p></div></div>
+        <button id="menuBtn" class="icon-btn" aria-label="Conversation options">⋯</button>
+      </header>
+      <div id="notice" class="notice">Messages are encrypted before being sent.</div>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <form id="sendForm" class="composer">
+        <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…" disabled></textarea>
+        <button id="sendBtn" type="submit" disabled>Send</button>
+      </form>
+      <div class="foot"><span id="roomLabel"></span><button id="leaveBtn" class="text-btn">Disconnect</button></div>
+    </section>
+  </main>
+  <dialog id="menuDialog">
+    <h2>Conversation options</h2>
+    <p>Clearing the conversation sends a synchronized deletion request to the connected peer.</p>
+    <button id="clearBtn" class="danger">Clear conversation for both</button>
+    <button id="closeMenuBtn" class="secondary full">Close</button>
+  </dialog>
+  <dialog id="confirmDialog">
+    <h2>Clear conversation?</h2>
+    <p>This removes the saved messages on this device and asks the other connected device to remove them too. If the peer is offline, the deletion is queued until reconnection.</p>
+    <div class="actions"><button id="confirmClearBtn" class="danger">Clear messages</button><button id="cancelClearBtn" class="secondary">Cancel</button></div>
+  </dialog>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
