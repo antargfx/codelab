@@ -1,0 +1,2292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PinChat — Serverless P2P Messenger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 12% 18%, rgba(244, 63, 94, 0.14) 0%, transparent 42%),
+        radial-gradient(circle at 88% 12%, rgba(99, 102, 241, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 50% 92%, rgba(168, 85, 247, 0.12) 0%, transparent 48%),
+        #f4f6fb;
+    }
+
+    /* Subtle floating ambient background orbs */
+    @keyframes orbDriftA {
+      0%, 100% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(18px, -14px) scale(1.06); }
+    }
+    @keyframes orbDriftB {
+      0%, 100% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(-16px, 16px) scale(1.04); }
+    }
+    .ambient-orb-a { animation: orbDriftA 11s ease-in-out infinite; }
+    .ambient-orb-b { animation: orbDriftB 13s ease-in-out infinite; }
+
+    /* Custom subtle scrollbars */
+    .chat-scroll::-webkit-scrollbar { width: 5px; }
+    .chat-scroll::-webkit-scrollbar-track { background: transparent; }
+    .chat-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    .chat-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.65);
+    }
+
+    /* View transition animation */
+    @keyframes viewEnter {
+      0% { opacity: 0; transform: translateY(14px) scale(0.985); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .view-enter {
+      animation: viewEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Card shimmer & interactive button feel */
+    .btn-interactive {
+      position: relative;
+      overflow: hidden;
+      transition:
+        transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+        box-shadow 0.22s ease,
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+    }
+    .btn-interactive::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.24) 48%, transparent 72%);
+      transform: translateX(-120%);
+      transition: transform 0.65s ease;
+      pointer-events: none;
+    }
+    .btn-interactive:hover::after {
+      transform: translateX(120%);
+    }
+    .btn-interactive:hover {
+      transform: translateY(-2px);
+    }
+    .btn-interactive:active {
+      transform: translateY(0) scale(0.96);
+    }
+    .btn-interactive:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.25);
+    }
+
+    /* Action icon animations */
+    .mode-card:hover .mode-icon {
+      transform: scale(1.12) rotate(-6deg);
+    }
+    .mode-card-indigo:hover .mode-icon {
+      transform: scale(1.12) rotate(6deg);
+    }
+    .mode-icon {
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    @keyframes spinOnce {
+      0% { transform: rotate(0deg) scale(1); }
+      50% { transform: rotate(180deg) scale(1.15); }
+      100% { transform: rotate(360deg) scale(1); }
+    }
+    .spin-once { animation: spinOnce 0.48s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+    @keyframes sendFly {
+      0% { transform: translate(0, 0) scale(1); }
+      45% { transform: translate(4px, -4px) scale(0.92); }
+      100% { transform: translate(0, 0) scale(1); }
+    }
+    .send-fly { animation: sendFly 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-7px); }
+    }
+    .gentle-float { animation: gentleFloat 3.2s ease-in-out infinite; }
+
+    /* Redesigned Message Bubbles */
+    @keyframes msgSlideRight {
+      0% { opacity: 0; transform: translateX(18px) translateY(8px) scale(0.94); }
+      100% { opacity: 1; transform: translateX(0) translateY(0) scale(1); }
+    }
+    @keyframes msgSlideLeft {
+      0% { opacity: 0; transform: translateX(-18px) translateY(8px) scale(0.94); }
+      100% { opacity: 1; transform: translateX(0) translateY(0) scale(1); }
+    }
+    @keyframes msgCollapseOut {
+      0% { opacity: 1; transform: scale(1); max-height: 220px; }
+      100% { opacity: 0; transform: scale(0.86) translateY(-4px); max-height: 0; margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; }
+    }
+    .msg-in-right { animation: msgSlideRight 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .msg-in-left { animation: msgSlideLeft 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .msg-deleting { animation: msgCollapseOut 0.24s ease-in forwards; overflow: hidden; }
+
+    .bubble-own {
+      background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
+      color: #ffffff;
+      border-radius: 22px 22px 6px 22px;
+      box-shadow: 0 8px 20px -6px rgba(79, 70, 229, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      cursor: pointer;
+      position: relative;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, filter 0.15s ease;
+    }
+    .bubble-own:hover {
+      box-shadow: 0 10px 24px -6px rgba(79, 70, 229, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+    .bubble-own.pressing {
+      transform: scale(0.94);
+      filter: brightness(0.96);
+      box-shadow: 0 0 0 5px rgba(244, 63, 94, 0.25), 0 8px 18px -6px rgba(79, 70, 229, 0.4);
+    }
+    /* Long-press progress bar along bottom edge */
+    .press-progress {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 3px;
+      height: 2.5px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.7);
+      transform-origin: left center;
+      transform: scaleX(0);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .bubble-own.pressing .press-progress {
+      opacity: 1;
+      transition: transform 0.52s linear;
+      transform: scaleX(1);
+    }
+
+    .bubble-partner {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      color: #0f172a;
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      border-radius: 22px 22px 22px 6px;
+      box-shadow: 0 6px 18px -8px rgba(15, 23, 42, 0.14);
+    }
+
+    @keyframes popInBtn {
+      0% { opacity: 0; transform: scale(0.6) translateX(8px); }
+      100% { opacity: 1; transform: scale(1) translateX(0); }
+    }
+    .delete-reveal-btn {
+      animation: popInBtn 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    /* Partner left card animation */
+    @keyframes systemCardIn {
+      0% { opacity: 0; transform: translateY(14px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .system-card-in {
+      animation: systemCardIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Typing indicator dots */
+    @keyframes bounceDot {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-5px); opacity: 1; }
+    }
+    .typing-dot { animation: bounceDot 1.2s infinite ease-in-out; }
+    .typing-dot:nth-child(2) { animation-delay: 0.15s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.3s; }
+
+    /* PIN input styling */
+    .pin-digit {
+      transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+    .pin-digit:focus {
+      outline: none;
+      border-color: #4f46e5;
+      background: #ffffff;
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 8px 20px -8px rgba(79, 70, 229, 0.35), 0 0 0 3px rgba(79, 70, 229, 0.16);
+    }
+
+    /* Modal pop animation */
+    @keyframes modalPop {
+      0% { opacity: 0; transform: scale(0.92) translateY(10px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-pop {
+      animation: modalPop 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Toast animation */
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, 14px) scale(0.95); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .toast-show { animation: toastIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+    /* Radar pulse for stranger matchmaking */
+    @keyframes radarPing {
+      0% { transform: scale(0.85); opacity: 0.72; }
+      75%, 100% { transform: scale(1.75); opacity: 0; }
+    }
+    .radar-ring { animation: radarPing 1.9s cubic-bezier(0, 0, 0.2, 1) infinite; }
+    .radar-ring-delay { animation: radarPing 1.9s cubic-bezier(0, 0, 0.2, 1) 0.65s infinite; }
+
+    /* Subtle dotted chat canvas */
+    .chat-wallpaper {
+      background-color: #f6f8fc;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+  </style>
+</head>
+<body class="text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Soft ambient decorative orbs -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden -z-10">
+    <div class="ambient-orb-a absolute -top-24 -left-24 w-72 h-72 rounded-full bg-rose-300/20 blur-3xl"></div>
+    <div class="ambient-orb-b absolute -bottom-24 -right-24 w-80 h-80 rounded-full bg-indigo-300/25 blur-3xl"></div>
+  </div>
+
+  <!-- App Container -->
+  <div id="app" class="h-full w-full flex items-center justify-center sm:p-4">
+
+    <!-- ==================== HOME / LANDING VIEW ==================== -->
+    <section id="homeView" class="view-enter w-full max-w-md h-full sm:h-auto sm:max-h-[92vh] bg-white/90 backdrop-blur-xl sm:rounded-[28px] sm:shadow-[0_20px_60px_-15px_rgba(15,23,42,0.16)] sm:border border-white/80 flex flex-col overflow-hidden">
+      <div class="p-6 sm:p-8 overflow-y-auto chat-scroll flex-1">
+        <!-- Brand Header + Live Online Count -->
+        <div class="flex items-center justify-between gap-2 mb-6">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-200/80">
+              <i data-lucide="message-circle-heart" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <h1 class="text-xl font-extrabold tracking-tight text-slate-900 leading-tight">PinChat</h1>
+              <p class="text-xs text-slate-500 font-medium">Instant P2P Messenger</p>
+            </div>
+          </div>
+          <div id="onlineBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-sm shrink-0" title="Live users active on this URL">
+            <span class="relative flex h-2 w-2">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span id="onlineCountText">1 online</span>
+          </div>
+        </div>
+
+        <!-- Flower Identity Card -->
+        <div class="mb-6 p-3.5 rounded-2xl bg-gradient-to-r from-indigo-50/90 via-purple-50/60 to-rose-50/70 border border-indigo-100/90 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="myAvatarBadge" class="w-11 h-11 rounded-xl bg-white border border-white shadow-sm flex items-center justify-center text-xl shrink-0">
+              🌸
+            </div>
+            <div class="min-w-0">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-indigo-500">Your Flower Nickname</p>
+              <p id="myFlowerNameText" class="text-sm font-bold text-slate-900 truncate">Lotus</p>
+            </div>
+          </div>
+          <button
+            id="shuffleFlowerBtn"
+            type="button"
+            title="Pick a new flower nickname"
+            class="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-indigo-100 text-indigo-600 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-xs font-semibold shadow-sm shrink-0"
+          >
+            <i id="shuffleFlowerIcon" data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+            <span>Shuffle</span>
+          </button>
+        </div>
+
+        <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+          Match with a random stranger or join a private 4-digit room. Messages stay in your browser's local storage — <strong>hold your own message</strong> to delete it for both sides.
+        </p>
+
+        <!-- Primary Action Buttons (Left: Strangers | Right: Room Code) -->
+        <div class="grid grid-cols-2 gap-3.5 mb-6">
+          <button
+            id="strangerModeBtn"
+            type="button"
+            class="btn-interactive mode-card group flex flex-col items-center justify-center gap-2.5 p-5 rounded-3xl bg-gradient-to-br from-rose-500 via-pink-500 to-fuchsia-600 text-white shadow-lg shadow-rose-200/80 hover:shadow-xl hover:shadow-rose-300/70 text-center"
+          >
+            <div class="mode-icon w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-sm border border-white/25 flex items-center justify-center shadow-inner">
+              <i data-lucide="sparkles" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <div class="text-sm font-bold leading-tight">Chat with Strangers</div>
+              <div class="text-[11px] text-rose-100 mt-1 font-medium inline-flex items-center gap-1">
+                <span>Random match</span>
+                <i data-lucide="arrow-right" class="w-3 h-3 transition-transform group-hover:translate-x-0.5"></i>
+              </div>
+            </div>
+          </button>
+
+          <button
+            id="roomModeBtn"
+            type="button"
+            class="btn-interactive mode-card-indigo group flex flex-col items-center justify-center gap-2.5 p-5 rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-200/80 hover:shadow-xl hover:shadow-indigo-300/70 text-center"
+          >
+            <div class="mode-icon w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-sm border border-white/25 flex items-center justify-center shadow-inner">
+              <i data-lucide="hash" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <div class="text-sm font-bold leading-tight">Enter Room Code</div>
+              <div class="text-[11px] text-indigo-100 mt-1 font-medium inline-flex items-center gap-1">
+                <span>4-digit PIN</span>
+                <i data-lucide="arrow-right" class="w-3 h-3 transition-transform group-hover:translate-x-0.5"></i>
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <!-- Saved Local Storage Rooms -->
+        <div id="savedRoomsSection" class="pt-5 border-t border-slate-200/70 hidden">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Saved in Local Storage
+            </h2>
+            <button
+              id="wipeAllStorageBtn"
+              type="button"
+              class="btn-interactive px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50"
+            >
+              Wipe All
+            </button>
+          </div>
+          <div id="savedRoomsList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- Footer Info -->
+      <div class="px-6 py-3.5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between text-[11px] font-medium text-slate-500">
+        <span class="inline-flex items-center gap-1.5">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-500"></i>
+          WebRTC DTLS Encrypted
+        </span>
+        <span>Zero Backend</span>
+      </div>
+    </section>
+
+    <!-- ==================== ENTER ROOM CODE (PIN) VIEW ==================== -->
+    <section id="pinView" class="hidden view-enter w-full max-w-md h-full sm:h-auto sm:max-h-[92vh] bg-white/92 backdrop-blur-xl sm:rounded-[28px] sm:shadow-[0_20px_60px_-15px_rgba(15,23,42,0.16)] sm:border border-white/80 flex flex-col overflow-hidden">
+      <div class="p-6 sm:p-8 overflow-y-auto chat-scroll flex-1">
+        <div class="flex items-center justify-between mb-6">
+          <button
+            id="backFromPinBtn"
+            type="button"
+            class="btn-interactive inline-flex items-center gap-1.5 px-3 py-1.5 -ml-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+          >
+            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+            <span>Back</span>
+          </button>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="pinViewOnlineText">1 online</span>
+          </span>
+        </div>
+
+        <h2 class="text-xl font-extrabold text-slate-900 mb-1">Enter Room Code</h2>
+        <p class="text-sm text-slate-500 mb-6 leading-relaxed">
+          Both users enter the same 4-digit PIN to chat and load saved messages from local storage.
+        </p>
+
+        <!-- Display Name Input -->
+        <div class="mb-5">
+          <label for="displayNameInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Your Name (Optional)
+          </label>
+          <div class="relative">
+            <i data-lucide="flower-2" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input
+              id="displayNameInput"
+              type="text"
+              maxlength="24"
+              placeholder="Random flower nickname"
+              autocomplete="off"
+              class="w-full pl-10 pr-4 py-3 text-sm bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition"
+            />
+          </div>
+        </div>
+
+        <!-- 4-Digit PIN Boxes -->
+        <div class="mb-6">
+          <div class="flex items-center justify-between mb-2">
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              4-Digit Room PIN
+            </label>
+            <button
+              id="randomPinBtn"
+              type="button"
+              class="btn-interactive inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100"
+            >
+              <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+              Random PIN
+            </button>
+          </div>
+          <div id="pinInputs" class="grid grid-cols-4 gap-3">
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="PIN digit 1" data-pin-idx="0"
+              class="pin-digit h-14 text-center text-2xl font-extrabold bg-slate-50 border-2 border-slate-200 rounded-2xl text-slate-900" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="PIN digit 2" data-pin-idx="1"
+              class="pin-digit h-14 text-center text-2xl font-extrabold bg-slate-50 border-2 border-slate-200 rounded-2xl text-slate-900" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="PIN digit 3" data-pin-idx="2"
+              class="pin-digit h-14 text-center text-2xl font-extrabold bg-slate-50 border-2 border-slate-200 rounded-2xl text-slate-900" />
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="PIN digit 4" data-pin-idx="3"
+              class="pin-digit h-14 text-center text-2xl font-extrabold bg-slate-50 border-2 border-slate-200 rounded-2xl text-slate-900" />
+          </div>
+          <p id="pinError" class="hidden text-xs text-rose-600 mt-2 font-semibold"></p>
+        </div>
+
+        <button
+          id="joinPinBtn"
+          type="button"
+          class="btn-interactive group w-full py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-bold text-sm rounded-2xl shadow-lg shadow-indigo-200 flex items-center justify-center gap-2"
+        >
+          <span>Enter Chat Room</span>
+          <i data-lucide="arrow-right" class="w-4 h-4 transition-transform group-hover:translate-x-1"></i>
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== STRANGER MATCHMAKING VIEW ==================== -->
+    <section id="matchmakingView" class="hidden view-enter w-full max-w-md h-full sm:h-auto bg-white/92 backdrop-blur-xl sm:rounded-[28px] sm:shadow-[0_20px_60px_-15px_rgba(15,23,42,0.16)] sm:border border-white/80 flex flex-col overflow-hidden">
+      <div class="p-8 flex flex-col items-center text-center">
+        <div class="w-full flex items-center justify-between mb-6">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/80">
+            <i data-lucide="sparkles" class="w-3 h-3"></i>
+            Stranger Match
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="matchViewOnlineText">1 online</span>
+          </span>
+        </div>
+
+        <div class="relative w-28 h-28 flex items-center justify-center my-6">
+          <span class="radar-ring absolute inset-0 rounded-full bg-rose-400/30"></span>
+          <span class="radar-ring-delay absolute inset-0 rounded-full bg-pink-400/25"></span>
+          <div id="matchFlowerEmoji" class="relative w-20 h-20 rounded-full bg-gradient-to-br from-rose-500 to-fuchsia-600 text-white text-3xl flex items-center justify-center shadow-xl shadow-rose-200">
+            🌸
+          </div>
+        </div>
+
+        <h2 class="text-lg font-extrabold text-slate-900 mb-1">Looking for a stranger...</h2>
+        <p class="text-sm text-slate-500 mb-2">
+          You'll appear as <strong id="matchFlowerName" class="text-rose-600">Lotus</strong>
+        </p>
+        <p id="matchStatusHint" class="text-xs text-slate-400 max-w-xs leading-relaxed mb-8">
+          Waiting for another person on this page to click <strong>Chat with Strangers</strong>.
+        </p>
+
+        <button
+          id="cancelMatchBtn"
+          type="button"
+          class="btn-interactive w-full py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm"
+        >
+          Cancel Search
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== CHAT VIEW ==================== -->
+    <section id="chatView" class="hidden view-enter w-full max-w-2xl h-full sm:h-[90vh] sm:max-h-[820px] bg-white/95 backdrop-blur-xl sm:rounded-[28px] sm:shadow-[0_24px_64px_-16px_rgba(15,23,42,0.2)] sm:border border-white/80 flex flex-col overflow-hidden">
+
+      <!-- Chat Header -->
+      <header class="px-4 py-3 sm:px-5 sm:py-3.5 bg-white/90 backdrop-blur-md border-b border-slate-200/70 flex items-center justify-between gap-2 shrink-0 z-10">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button
+            id="leaveRoomBtn"
+            type="button"
+            title="Leave chat"
+            class="btn-interactive p-2 -ml-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+          >
+            <i data-lucide="log-out" class="w-5 h-5 rotate-180"></i>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 id="headerTitleText" class="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                PIN <span class="font-mono tracking-widest text-indigo-600">0000</span>
+              </h2>
+              <button
+                id="copyPinBtn"
+                type="button"
+                title="Copy room PIN"
+                class="btn-interactive p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+              >
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+              <span id="statusText" class="text-xs font-medium text-slate-500 truncate">Connecting...</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60" title="Online users on this URL">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="chatViewOnlineText">1</span>
+          </span>
+          <button
+            id="nextStrangerBtn"
+            type="button"
+            title="Start a chat with a new stranger"
+            class="btn-interactive hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-600 hover:text-white border border-rose-200/70"
+          >
+            <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Next</span>
+          </button>
+          <button
+            id="reconnectBtn"
+            type="button"
+            title="Retry connection"
+            class="btn-interactive hidden p-2 rounded-xl text-indigo-600 bg-indigo-50 hover:bg-indigo-600 hover:text-white"
+          >
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+          <button
+            id="clearChatBtn"
+            type="button"
+            title="Clear all messages for both users"
+            class="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-rose-50 hover:text-rose-600"
+          >
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Clear</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Info Banner (Waiting for partner) -->
+      <div id="waitingBanner" class="px-4 py-2.5 bg-indigo-50/90 border-b border-indigo-100 flex items-center justify-between gap-3 text-xs text-indigo-800 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <i data-lucide="radio" class="w-4 h-4 text-indigo-600 animate-pulse shrink-0"></i>
+          <span id="waitingBannerText" class="truncate">Waiting for partner to connect live...</span>
+        </div>
+        <button id="copyShareBtn" type="button" class="btn-interactive px-2.5 py-1 rounded-lg bg-white text-xs font-bold text-indigo-700 border border-indigo-200/80 hover:bg-indigo-600 hover:text-white shrink-0">
+          Copy PIN
+        </button>
+      </div>
+
+      <!-- Messages List -->
+      <main id="messagesContainer" class="flex-1 overflow-y-auto chat-scroll chat-wallpaper p-4 sm:p-5 space-y-3">
+        <!-- Populated dynamically -->
+      </main>
+
+      <!-- Typing Indicator Bar -->
+      <div id="typingBar" class="hidden px-5 py-2 chat-wallpaper text-xs font-medium text-slate-500 flex items-center gap-2 shrink-0">
+        <div class="inline-flex items-center gap-1 bg-white border border-slate-200/80 px-3 py-2 rounded-2xl shadow-sm">
+          <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full typing-dot"></span>
+          <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full typing-dot"></span>
+          <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full typing-dot"></span>
+        </div>
+        <span id="typingText">Partner is typing...</span>
+      </div>
+
+      <!-- Message Composer -->
+      <footer class="p-3 sm:p-4 bg-white border-t border-slate-200/70 shrink-0">
+        <form id="messageForm" class="flex items-end gap-2">
+          <div class="flex-1 relative">
+            <textarea
+              id="messageInput"
+              rows="1"
+              placeholder="Type a message..."
+              class="w-full resize-none max-h-32 px-4 py-3 text-sm bg-slate-100/90 border border-transparent rounded-2xl focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition leading-relaxed"
+            ></textarea>
+          </div>
+          <button
+            id="sendBtn"
+            type="submit"
+            title="Send message"
+            class="btn-interactive h-11 w-11 sm:w-auto sm:px-5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-40 disabled:pointer-events-none text-white font-bold text-sm flex items-center justify-center gap-2 shrink-0 shadow-md shadow-indigo-200/80"
+          >
+            <i id="sendIcon" data-lucide="send" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Send</span>
+          </button>
+        </form>
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- ==================== IN-PAGE CONFIRM MODAL ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[3px] flex items-center justify-center p-4">
+    <div class="modal-pop w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-6">
+      <div id="modalIconWrap" class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
+        <i id="modalIcon" data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <h3 id="modalTitle" class="text-base font-extrabold text-slate-900 mb-1.5">Are you sure?</h3>
+      <p id="modalDesc" class="text-sm text-slate-600 leading-relaxed mb-6"></p>
+      <div class="flex items-center justify-end gap-2.5">
+        <button
+          id="modalCancelBtn"
+          type="button"
+          class="btn-interactive px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
+        >
+          Stay
+        </button>
+        <button
+          id="modalConfirmBtn"
+          type="button"
+          class="btn-interactive px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-md shadow-rose-200"
+        >
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-xs font-semibold shadow-xl flex items-center gap-2 max-w-[90vw]">
+    <span id="toastMessage" class="truncate"></span>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Internal fixed namespace (prefix UI removed per user request)
+      const ROOM_PREFIX = 'pinchat-default';
+      const STORAGE_PREFIX = 'pinchat_room_';
+      const PROFILE_KEY = 'pinchat_profile_v3';
+      const LONG_PRESS_MS = 520;
+
+      // ==================== FLOWER NICKNAME GENERATOR ====================
+      const FLOWERS = [
+        { name: 'Lotus', emoji: '🪷' },
+        { name: 'Jasmine', emoji: '🌼' },
+        { name: 'Rose', emoji: '🌹' },
+        { name: 'Tulip', emoji: '🌷' },
+        { name: 'Sunflower', emoji: '🌻' },
+        { name: 'Hibiscus', emoji: '🌺' },
+        { name: 'Blossom', emoji: '🌸' },
+        { name: 'Orchid', emoji: '🪻' },
+        { name: 'Lavender', emoji: '🪻' },
+        { name: 'Daisy', emoji: '🌼' },
+        { name: 'Marigold', emoji: '🏵️' },
+        { name: 'Peony', emoji: '🌸' },
+        { name: 'Magnolia', emoji: '💮' },
+        { name: 'Camellia', emoji: '🌺' },
+        { name: 'Gardenia', emoji: '🤍' },
+        { name: 'Dahlia', emoji: '🌸' },
+        { name: 'Lily', emoji: '💐' },
+        { name: 'Poppy', emoji: '🌺' },
+        { name: 'Iris', emoji: '🪻' },
+        { name: 'Violet', emoji: '💜' },
+        { name: 'Aster', emoji: '🌼' },
+        { name: 'Zinnia', emoji: '🏵️' },
+        { name: 'Bluebell', emoji: '🔔' },
+        { name: 'Begonia', emoji: '🌹' }
+      ];
+
+      function pickRandomFlower() {
+        const f = FLOWERS[Math.floor(Math.random() * FLOWERS.length)];
+        return { name: f.name, emoji: f.emoji };
+      }
+
+      // ==================== STORAGE HELPERS (SANDBOX-SAFE) ====================
+      function safeGetItem(key) {
+        try { return window.localStorage.getItem(key); } catch (e) { return null; }
+      }
+
+      function safeSetItem(key, value) {
+        try { window.localStorage.setItem(key, value); return true; } catch (e) { return false; }
+      }
+
+      function safeRemoveItem(key) {
+        try { window.localStorage.removeItem(key); } catch (e) {}
+      }
+
+      function safeListRoomKeys() {
+        const keys = [];
+        try {
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const k = window.localStorage.key(i);
+            if (k && k.startsWith(STORAGE_PREFIX)) keys.push(k);
+          }
+        } catch (e) {}
+        return keys;
+      }
+
+      function generateId(prefix) {
+        return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      }
+
+      function getOrCreateProfile() {
+        const raw = safeGetItem(PROFILE_KEY);
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.uid && parsed.flowerName) return parsed;
+          } catch (e) {}
+        }
+        const flower = pickRandomFlower();
+        const profile = {
+          uid: generateId('u'),
+          flowerName: flower.name,
+          flowerEmoji: flower.emoji,
+          customName: ''
+        };
+        safeSetItem(PROFILE_KEY, JSON.stringify(profile));
+        return profile;
+      }
+
+      function saveProfile(profile) {
+        safeSetItem(PROFILE_KEY, JSON.stringify(profile));
+      }
+
+      function getEffectiveDisplayName() {
+        if (state.chatMode === 'stranger') {
+          return state.profile.flowerName || 'Lotus';
+        }
+        return (state.profile.customName && state.profile.customName.trim()) || state.profile.flowerName || 'Lotus';
+      }
+
+      function loadRoomData(roomKey) {
+        const raw = safeGetItem(STORAGE_PREFIX + roomKey);
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.messages)) {
+              return {
+                pin: roomKey,
+                messages: parsed.messages,
+                deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [],
+                clearedAt: typeof parsed.clearedAt === 'number' ? parsed.clearedAt : 0,
+                updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now()
+              };
+            }
+          } catch (e) {}
+        }
+        return {
+          pin: roomKey,
+          messages: [],
+          deletedIds: [],
+          clearedAt: 0,
+          updatedAt: Date.now()
+        };
+      }
+
+      function saveRoomData(room) {
+        room.updatedAt = Date.now();
+        safeSetItem(STORAGE_PREFIX + room.pin, JSON.stringify(room));
+      }
+
+      // ==================== APPLICATION STATE ====================
+      const state = {
+        profile: getOrCreateProfile(),
+        chatMode: 'pin', // 'pin' | 'stranger'
+        currentPin: null,
+        strangerRoomId: null,
+        room: null,
+
+        // Chat P2P peer
+        chatPeer: null,
+        chatConn: null,
+        partnerName: 'Partner',
+        partnerEmoji: '🌸',
+        partnerLeft: false,
+        connectionStatus: 'idle',
+
+        // Lobby presence & stranger matchmaking hub
+        lobbyPeer: null,
+        lobbyHubConn: null,
+        isLobbyHost: false,
+        hostClients: new Map(),
+        matchQueue: [],
+        hostWaitingForStranger: false,
+        onlineCount: 1,
+        lobbyRetryTimer: null,
+        searchingStranger: false,
+
+        // UI interaction state
+        revealedDeleteMsgId: null,
+        pressTimer: null,
+        pressingEl: null,
+        partnerTypingTimeout: null,
+        lastTypingSent: 0,
+        pendingModalAction: null,
+        toastTimer: null,
+        lastRenderedMsgCount: 0
+      };
+
+      // ==================== DOM REFERENCES ====================
+      const homeView = document.getElementById('homeView');
+      const pinView = document.getElementById('pinView');
+      const matchmakingView = document.getElementById('matchmakingView');
+      const chatView = document.getElementById('chatView');
+
+      const onlineCountText = document.getElementById('onlineCountText');
+      const pinViewOnlineText = document.getElementById('pinViewOnlineText');
+      const matchViewOnlineText = document.getElementById('matchViewOnlineText');
+      const chatViewOnlineText = document.getElementById('chatViewOnlineText');
+
+      const myAvatarBadge = document.getElementById('myAvatarBadge');
+      const myFlowerNameText = document.getElementById('myFlowerNameText');
+      const shuffleFlowerBtn = document.getElementById('shuffleFlowerBtn');
+      const shuffleFlowerIcon = document.getElementById('shuffleFlowerIcon');
+      const strangerModeBtn = document.getElementById('strangerModeBtn');
+      const roomModeBtn = document.getElementById('roomModeBtn');
+
+      const savedRoomsSection = document.getElementById('savedRoomsSection');
+      const savedRoomsList = document.getElementById('savedRoomsList');
+      const wipeAllStorageBtn = document.getElementById('wipeAllStorageBtn');
+
+      const backFromPinBtn = document.getElementById('backFromPinBtn');
+      const displayNameInput = document.getElementById('displayNameInput');
+      const pinInputs = Array.from(document.querySelectorAll('.pin-digit'));
+      const pinError = document.getElementById('pinError');
+      const randomPinBtn = document.getElementById('randomPinBtn');
+      const joinPinBtn = document.getElementById('joinPinBtn');
+
+      const matchFlowerEmoji = document.getElementById('matchFlowerEmoji');
+      const matchFlowerName = document.getElementById('matchFlowerName');
+      const matchStatusHint = document.getElementById('matchStatusHint');
+      const cancelMatchBtn = document.getElementById('cancelMatchBtn');
+
+      const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+      const headerTitleText = document.getElementById('headerTitleText');
+      const copyPinBtn = document.getElementById('copyPinBtn');
+      const copyShareBtn = document.getElementById('copyShareBtn');
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const nextStrangerBtn = document.getElementById('nextStrangerBtn');
+      const reconnectBtn = document.getElementById('reconnectBtn');
+      const clearChatBtn = document.getElementById('clearChatBtn');
+      const waitingBanner = document.getElementById('waitingBanner');
+      const waitingBannerText = document.getElementById('waitingBannerText');
+      const messagesContainer = document.getElementById('messagesContainer');
+      const typingBar = document.getElementById('typingBar');
+      const typingText = document.getElementById('typingText');
+      const messageForm = document.getElementById('messageForm');
+      const messageInput = document.getElementById('messageInput');
+      const sendBtn = document.getElementById('sendBtn');
+      const sendIcon = document.getElementById('sendIcon');
+
+      const confirmModal = document.getElementById('confirmModal');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalDesc = document.getElementById('modalDesc');
+      const modalCancelBtn = document.getElementById('modalCancelBtn');
+      const modalConfirmBtn = document.getElementById('modalConfirmBtn');
+
+      const toast = document.getElementById('toast');
+      const toastMessage = document.getElementById('toastMessage');
+
+      // ==================== UI UTILITIES ====================
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      }
+
+      function showView(viewEl) {
+        [homeView, pinView, matchmakingView, chatView].forEach((el) => {
+          if (el === viewEl) {
+            el.classList.remove('hidden');
+            el.classList.remove('view-enter');
+            void el.offsetWidth;
+            el.classList.add('view-enter');
+          } else {
+            el.classList.add('hidden');
+          }
+        });
+      }
+
+      function showToast(msg) {
+        toastMessage.textContent = msg;
+        toast.classList.remove('hidden', 'toast-show');
+        void toast.offsetWidth;
+        toast.classList.add('toast-show');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => {
+          toast.classList.add('hidden');
+          toast.classList.remove('toast-show');
+        }, 2600);
+      }
+
+      function updateOnlineCountUI(count) {
+        const safeCount = Math.max(1, Number(count) || 1);
+        state.onlineCount = safeCount;
+        const label = safeCount + ' online';
+        onlineCountText.textContent = label;
+        pinViewOnlineText.textContent = label;
+        matchViewOnlineText.textContent = label;
+        chatViewOnlineText.textContent = String(safeCount);
+      }
+
+      function updateFlowerUI() {
+        myAvatarBadge.textContent = state.profile.flowerEmoji || '🌸';
+        myFlowerNameText.textContent = state.profile.flowerName || 'Lotus';
+        matchFlowerEmoji.textContent = state.profile.flowerEmoji || '🌸';
+        matchFlowerName.textContent = state.profile.flowerName || 'Lotus';
+        displayNameInput.placeholder = state.profile.flowerName || 'Random flower nickname';
+      }
+
+      function setComposerEnabled(enabled) {
+        messageInput.disabled = !enabled;
+        sendBtn.disabled = !enabled;
+        messageInput.placeholder = enabled ? 'Type a message...' : 'Chat ended — start another chat below';
+      }
+
+      function copyTextToClipboard(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            showToast('Copied PIN ' + text + ' to clipboard');
+          }).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast('Copied PIN ' + text + ' to clipboard');
+        } catch (e) {
+          showToast('PIN: ' + text);
+        }
+      }
+
+      function openModal(title, desc, cancelLabel, confirmLabel, onConfirm) {
+        modalTitle.textContent = title;
+        modalDesc.textContent = desc;
+        modalCancelBtn.textContent = cancelLabel || 'Cancel';
+        modalConfirmBtn.textContent = confirmLabel || 'Confirm';
+        state.pendingModalAction = onConfirm;
+        confirmModal.classList.remove('hidden');
+      }
+
+      function closeModal() {
+        confirmModal.classList.add('hidden');
+        state.pendingModalAction = null;
+      }
+
+      function formatTime(ts) {
+        try {
+          return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch (e) {
+          return '';
+        }
+      }
+
+      function formatDateLabel(ts) {
+        const d = new Date(ts);
+        const now = new Date();
+        if (d.toDateString() === now.toDateString()) return 'Today';
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+        if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+        return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function getPeerConfig() {
+        return {
+          debug: 0,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+          }
+        };
+      }
+
+      // ==================== LOBBY PRESENCE & STRANGER MATCHMAKER ====================
+      function getLobbyHubId() {
+        return ROOM_PREFIX + '-lobby-hub-v3';
+      }
+
+      function broadcastHostOnlineCount() {
+        if (!state.isLobbyHost) return;
+        const count = 1 + state.hostClients.size;
+        updateOnlineCountUI(count);
+        state.hostClients.forEach((client) => {
+          if (client.conn && client.conn.open) {
+            try { client.conn.send({ type: 'online_count', count: count }); } catch (e) {}
+          }
+        });
+      }
+
+      function tryPairStrangersOnHost() {
+        if (!state.isLobbyHost) return;
+
+        state.matchQueue = state.matchQueue.filter((id) => {
+          if (id === 'HOST_SELF') return state.hostWaitingForStranger;
+          const c = state.hostClients.get(id);
+          return c && c.conn && c.conn.open && c.inQueue;
+        });
+
+        while (state.matchQueue.length >= 2) {
+          const firstId = state.matchQueue.shift();
+          const secondId = state.matchQueue.shift();
+          const roomId = ROOM_PREFIX + '-str-' + generateId('r');
+
+          const firstInfo = firstId === 'HOST_SELF'
+            ? { name: state.profile.flowerName, emoji: state.profile.flowerEmoji }
+            : state.hostClients.get(firstId);
+
+          const secondInfo = secondId === 'HOST_SELF'
+            ? { name: state.profile.flowerName, emoji: state.profile.flowerEmoji }
+            : state.hostClients.get(secondId);
+
+          if (firstId === 'HOST_SELF') {
+            state.hostWaitingForStranger = false;
+            onStrangerMatched(roomId, 'a', secondInfo.name, secondInfo.emoji);
+          } else {
+            firstInfo.inQueue = false;
+            try {
+              firstInfo.conn.send({
+                type: 'stranger_matched',
+                roomId: roomId,
+                slot: 'a',
+                partnerName: secondInfo.name,
+                partnerEmoji: secondInfo.emoji
+              });
+            } catch (e) {}
+          }
+
+          if (secondId === 'HOST_SELF') {
+            state.hostWaitingForStranger = false;
+            onStrangerMatched(roomId, 'b', firstInfo.name, firstInfo.emoji);
+          } else {
+            secondInfo.inQueue = false;
+            try {
+              secondInfo.conn.send({
+                type: 'stranger_matched',
+                roomId: roomId,
+                slot: 'b',
+                partnerName: firstInfo.name,
+                partnerEmoji: firstInfo.emoji
+              });
+            } catch (e) {}
+          }
+        }
+      }
+
+      function cleanupLobby() {
+        clearTimeout(state.lobbyRetryTimer);
+        if (state.lobbyHubConn) {
+          try { state.lobbyHubConn.close(); } catch (e) {}
+          state.lobbyHubConn = null;
+        }
+        if (state.lobbyPeer) {
+          try { state.lobbyPeer.destroy(); } catch (e) {}
+          state.lobbyPeer = null;
+        }
+        state.isLobbyHost = false;
+        state.hostClients.clear();
+        state.matchQueue = [];
+        state.hostWaitingForStranger = false;
+      }
+
+      function initLobby() {
+        cleanupLobby();
+        if (typeof window.Peer === 'undefined') {
+          updateOnlineCountUI(1);
+          return;
+        }
+
+        const hubId = getLobbyHubId();
+        let peer;
+        try {
+          peer = new window.Peer(hubId, getPeerConfig());
+        } catch (e) {
+          updateOnlineCountUI(1);
+          return;
+        }
+
+        state.lobbyPeer = peer;
+
+        peer.on('open', () => {
+          state.isLobbyHost = true;
+          updateOnlineCountUI(1);
+
+          if (state.searchingStranger) {
+            state.hostWaitingForStranger = true;
+            if (!state.matchQueue.includes('HOST_SELF')) {
+              state.matchQueue.push('HOST_SELF');
+            }
+            tryPairStrangersOnHost();
+          }
+        });
+
+        peer.on('connection', (conn) => {
+          if (!state.isLobbyHost) {
+            try { conn.close(); } catch (e) {}
+            return;
+          }
+          const cid = conn.peer;
+          state.hostClients.set(cid, {
+            conn: conn,
+            name: 'Flower',
+            emoji: '🌸',
+            inQueue: false
+          });
+
+          conn.on('open', broadcastHostOnlineCount);
+
+          conn.on('data', (data) => {
+            if (!data || typeof data !== 'object') return;
+            const entry = state.hostClients.get(cid);
+            if (!entry) return;
+
+            if (data.type === 'hello') {
+              entry.name = data.name || 'Flower';
+              entry.emoji = data.emoji || '🌸';
+              broadcastHostOnlineCount();
+            } else if (data.type === 'find_stranger') {
+              entry.name = data.name || entry.name;
+              entry.emoji = data.emoji || entry.emoji;
+              entry.inQueue = true;
+              if (!state.matchQueue.includes(cid)) state.matchQueue.push(cid);
+              tryPairStrangersOnHost();
+            } else if (data.type === 'cancel_stranger') {
+              entry.inQueue = false;
+              state.matchQueue = state.matchQueue.filter((x) => x !== cid);
+            }
+          });
+
+          conn.on('close', () => {
+            state.hostClients.delete(cid);
+            state.matchQueue = state.matchQueue.filter((x) => x !== cid);
+            broadcastHostOnlineCount();
+          });
+
+          conn.on('error', () => {
+            state.hostClients.delete(cid);
+            state.matchQueue = state.matchQueue.filter((x) => x !== cid);
+            broadcastHostOnlineCount();
+          });
+        });
+
+        peer.on('error', (err) => {
+          if (err && err.type === 'unavailable-id') {
+            try { peer.destroy(); } catch (e) {}
+            connectAsLobbyClient(hubId);
+          } else {
+            updateOnlineCountUI(1);
+          }
+        });
+      }
+
+      function connectAsLobbyClient(hubId) {
+        if (typeof window.Peer === 'undefined') return;
+        let clientPeer;
+        try {
+          clientPeer = new window.Peer(getPeerConfig());
+        } catch (e) {
+          updateOnlineCountUI(1);
+          return;
+        }
+
+        state.lobbyPeer = clientPeer;
+        state.isLobbyHost = false;
+
+        clientPeer.on('open', () => {
+          const conn = clientPeer.connect(hubId, { reliable: true });
+          state.lobbyHubConn = conn;
+
+          conn.on('open', () => {
+            try {
+              conn.send({
+                type: 'hello',
+                name: state.profile.flowerName,
+                emoji: state.profile.flowerEmoji
+              });
+            } catch (e) {}
+
+            if (state.searchingStranger) {
+              try {
+                conn.send({
+                  type: 'find_stranger',
+                  name: state.profile.flowerName,
+                  emoji: state.profile.flowerEmoji
+                });
+              } catch (e) {}
+            }
+          });
+
+          conn.on('data', (data) => {
+            if (!data || typeof data !== 'object') return;
+            if (data.type === 'online_count') {
+              updateOnlineCountUI(data.count);
+            } else if (data.type === 'stranger_matched' && state.searchingStranger) {
+              onStrangerMatched(data.roomId, data.slot, data.partnerName, data.partnerEmoji);
+            }
+          });
+
+          conn.on('close', () => {
+            state.lobbyHubConn = null;
+            clearTimeout(state.lobbyRetryTimer);
+            state.lobbyRetryTimer = setTimeout(initLobby, 350 + Math.random() * 800);
+          });
+
+          conn.on('error', () => {
+            state.lobbyHubConn = null;
+            clearTimeout(state.lobbyRetryTimer);
+            state.lobbyRetryTimer = setTimeout(initLobby, 600 + Math.random() * 900);
+          });
+        });
+
+        clientPeer.on('error', () => updateOnlineCountUI(1));
+      }
+
+      // ==================== STRANGER MATCHING FLOW ====================
+      function startStrangerSearch() {
+        const fresh = pickRandomFlower();
+        state.profile.flowerName = fresh.name;
+        state.profile.flowerEmoji = fresh.emoji;
+        saveProfile(state.profile);
+        updateFlowerUI();
+
+        state.searchingStranger = true;
+        state.partnerLeft = false;
+        matchStatusHint.textContent = 'Waiting for another person on this page to click Chat with Strangers.';
+        showView(matchmakingView);
+
+        if (state.isLobbyHost) {
+          state.hostWaitingForStranger = true;
+          if (!state.matchQueue.includes('HOST_SELF')) state.matchQueue.push('HOST_SELF');
+          tryPairStrangersOnHost();
+        } else if (state.lobbyHubConn && state.lobbyHubConn.open) {
+          try {
+            state.lobbyHubConn.send({
+              type: 'find_stranger',
+              name: state.profile.flowerName,
+              emoji: state.profile.flowerEmoji
+            });
+          } catch (e) {}
+        } else {
+          matchStatusHint.textContent = 'Connecting to lobby relay... You\'ll be matched once online.';
+          initLobby();
+        }
+      }
+
+      function cancelStrangerSearch() {
+        state.searchingStranger = false;
+        if (state.isLobbyHost) {
+          state.hostWaitingForStranger = false;
+          state.matchQueue = state.matchQueue.filter((x) => x !== 'HOST_SELF');
+        } else if (state.lobbyHubConn && state.lobbyHubConn.open) {
+          try { state.lobbyHubConn.send({ type: 'cancel_stranger' }); } catch (e) {}
+        }
+      }
+
+      function onStrangerMatched(roomId, slot, partnerName, partnerEmoji) {
+        state.searchingStranger = false;
+        state.chatMode = 'stranger';
+        state.strangerRoomId = roomId;
+        state.currentPin = null;
+        state.partnerEmoji = partnerEmoji || '🌸';
+        state.partnerName = (partnerEmoji ? partnerEmoji + ' ' : '') + (partnerName || 'Stranger');
+        state.partnerLeft = false;
+        state.revealedDeleteMsgId = null;
+        state.lastRenderedMsgCount = 0;
+
+        state.room = {
+          pin: roomId,
+          messages: [],
+          deletedIds: [],
+          clearedAt: 0,
+          updatedAt: Date.now()
+        };
+
+        headerTitleText.innerHTML = escapeHtml(state.partnerName);
+        copyPinBtn.classList.add('hidden');
+        nextStrangerBtn.classList.remove('hidden');
+        setComposerEnabled(true);
+
+        showView(chatView);
+        renderMessages(true);
+        connectChatPeer(roomId, slot);
+        showToast('Matched with ' + state.partnerName + '!');
+        messageInput.focus();
+      }
+
+      // ==================== SAVED ROOMS (PIN HISTORY) ====================
+      function getPinFromInputs() {
+        return pinInputs.map((el) => el.value.trim()).join('');
+      }
+
+      function setPinInputs(pin) {
+        const digits = String(pin).replace(/\D/g, '').slice(0, 4);
+        pinInputs.forEach((el, idx) => { el.value = digits[idx] || ''; });
+        pinError.classList.add('hidden');
+      }
+
+      function renderSavedRooms() {
+        const keys = safeListRoomKeys();
+        const rooms = keys
+          .map((k) => loadRoomData(k.replace(STORAGE_PREFIX, '')))
+          .filter((r) => /^\d{4}$/.test(r.pin) && r.messages.length > 0)
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+        if (rooms.length === 0) {
+          savedRoomsSection.classList.add('hidden');
+          savedRoomsList.innerHTML = '';
+          return;
+        }
+
+        savedRoomsSection.classList.remove('hidden');
+        savedRoomsList.innerHTML = rooms
+          .map((r) => {
+            const lastMsg = r.messages[r.messages.length - 1];
+            const preview = lastMsg ? escapeHtml(lastMsg.text.slice(0, 38)) + (lastMsg.text.length > 38 ? '...' : '') : '';
+            return `
+              <div class="flex items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50/90 hover:bg-indigo-50/80 border border-slate-200/80 hover:border-indigo-200 transition group">
+                <button type="button" data-open-pin="${r.pin}" class="flex-1 text-left min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono font-extrabold text-sm text-indigo-700 tracking-wider">PIN ${r.pin}</span>
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${r.messages.length} msg${r.messages.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <p class="text-xs text-slate-500 truncate mt-0.5">${preview}</p>
+                </button>
+                <button type="button" data-delete-room="${r.pin}" title="Delete local history for PIN ${r.pin}" class="btn-interactive p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+        refreshIcons();
+      }
+
+      // ==================== CHAT RENDERING & PARTNER-LEFT CARD ====================
+      function updateConnectionUI(status, customMessage) {
+        state.connectionStatus = status;
+        statusDot.className = 'w-2 h-2 rounded-full shrink-0';
+        reconnectBtn.classList.add('hidden');
+
+        if (status === 'connected') {
+          statusDot.classList.add('bg-emerald-500');
+          statusText.textContent = 'Connected to ' + (state.partnerName || 'Partner');
+          waitingBanner.classList.add('hidden');
+        } else if (status === 'left') {
+          statusDot.classList.add('bg-rose-500');
+          statusText.textContent = (state.partnerName || 'Partner') + ' left the chat';
+          waitingBanner.classList.add('hidden');
+          if (state.chatMode === 'stranger') {
+            setComposerEnabled(false);
+          }
+        } else if (status === 'waiting') {
+          statusDot.classList.add('bg-amber-400', 'animate-pulse');
+          statusText.textContent = customMessage || 'Waiting for partner...';
+          waitingBanner.classList.remove('hidden');
+          if (state.chatMode === 'stranger') {
+            waitingBannerText.textContent = 'Connecting you with ' + state.partnerName + '...';
+            copyShareBtn.classList.add('hidden');
+          } else {
+            waitingBannerText.innerHTML = 'Waiting for partner on PIN <strong class="font-mono">' + state.currentPin + '</strong>.';
+            copyShareBtn.classList.remove('hidden');
+          }
+        } else if (status === 'connecting') {
+          statusDot.classList.add('bg-indigo-400', 'animate-pulse');
+          statusText.textContent = customMessage || 'Connecting...';
+          waitingBanner.classList.remove('hidden');
+          copyShareBtn.classList.toggle('hidden', state.chatMode === 'stranger');
+        } else if (status === 'full') {
+          statusDot.classList.add('bg-rose-500');
+          statusText.textContent = 'Room full (2 users max)';
+          reconnectBtn.classList.remove('hidden');
+          waitingBanner.classList.remove('hidden');
+          waitingBannerText.textContent = '2 users are already in this PIN room. Try another PIN.';
+        } else {
+          statusDot.classList.add('bg-rose-400');
+          statusText.textContent = customMessage || 'Offline — local mode';
+          reconnectBtn.classList.remove('hidden');
+          waitingBanner.classList.remove('hidden');
+          waitingBannerText.textContent = state.chatMode === 'stranger'
+            ? 'Connection closed. Start another chat below.'
+            : 'Partner offline. Messages save locally and sync on reconnect.';
+        }
+      }
+
+      function markPartnerLeft(displayName) {
+        if (state.partnerLeft) return;
+        state.partnerLeft = true;
+        if (displayName) state.partnerName = displayName;
+        typingBar.classList.add('hidden');
+        updateConnectionUI('left');
+        renderMessages(true);
+        showToast((state.partnerName || 'Partner') + ' left the chat');
+      }
+
+      function renderMessages(scrollToBottom) {
+        if (!state.room) return;
+        const msgs = state.room.messages;
+        const animateLast = msgs.length > state.lastRenderedMsgCount;
+        state.lastRenderedMsgCount = msgs.length;
+
+        let html = '';
+
+        if (msgs.length === 0 && !state.partnerLeft) {
+          const emptyDesc = state.chatMode === 'stranger'
+            ? 'Matched with <strong>' + escapeHtml(state.partnerName) + '</strong>! Say hello — long-press your own message anytime to delete it for both sides.'
+            : 'Messages are saved in local storage. Long-press any of your own messages to reveal the delete icon.';
+
+          html = `
+            <div class="h-full flex flex-col items-center justify-center text-center px-6 py-10">
+              <div class="gentle-float w-16 h-16 rounded-3xl bg-white border border-slate-200/80 shadow-md flex items-center justify-center text-indigo-500 mb-4">
+                <i data-lucide="messages-square" class="w-8 h-8"></i>
+              </div>
+              <h3 class="text-sm font-extrabold text-slate-800 mb-1.5">Start the conversation</h3>
+              <p class="text-xs text-slate-500 max-w-xs leading-relaxed">${emptyDesc}</p>
+            </div>
+          `;
+        } else {
+          let lastDateStr = '';
+
+          msgs.forEach((m, idx) => {
+            const dateLabel = formatDateLabel(m.ts);
+            if (dateLabel !== lastDateStr) {
+              lastDateStr = dateLabel;
+              html += `
+                <div class="flex justify-center my-3">
+                  <span class="px-3 py-1 rounded-full text-[11px] font-semibold bg-white/85 border border-slate-200/70 text-slate-500 shadow-sm">${dateLabel}</span>
+                </div>
+              `;
+            }
+
+            const isMe = m.senderId === state.profile.uid;
+            const safeText = escapeHtml(m.text).replace(/\n/g, '<br>');
+            const timeStr = formatTime(m.ts);
+            const senderLabel = isMe ? getEffectiveDisplayName() : (m.senderName || state.partnerName || 'Partner');
+            const shouldAnimate = animateLast && idx === msgs.length - 1;
+
+            if (isMe) {
+              const checkIcon = m.status === 'delivered'
+                ? '<i data-lucide="check-check" class="w-3.5 h-3.5 text-indigo-100"></i>'
+                : '<i data-lucide="check" class="w-3.5 h-3.5 text-indigo-200/75"></i>';
+              const isRevealed = state.revealedDeleteMsgId === m.id;
+
+              html += `
+                <div class="flex justify-end items-end gap-2 ${shouldAnimate ? 'msg-in-right' : ''}" data-msg-row="${m.id}">
+                  <button
+                    type="button"
+                    data-delete-msg="${m.id}"
+                    title="Delete my message for both users"
+                    class="${isRevealed ? 'flex delete-reveal-btn' : 'hidden'} btn-interactive items-center justify-center p-2.5 rounded-2xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white border border-rose-200 shadow-md shrink-0 mb-0.5"
+                  >
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                  <div
+                    data-own-bubble="${m.id}"
+                    title="Long-press to delete"
+                    class="bubble-own max-w-[80%] sm:max-w-[72%] px-4 py-2.5"
+                  >
+                    <div class="text-[14px] leading-relaxed break-words">${safeText}</div>
+                    <div class="flex items-center justify-end gap-1 mt-1">
+                      <span class="text-[10px] font-medium text-indigo-100/85">${timeStr}</span>
+                      ${checkIcon}
+                    </div>
+                    <span class="press-progress"></span>
+                  </div>
+                </div>
+              `;
+            } else {
+              const avatarEmoji = state.chatMode === 'stranger' ? (state.partnerEmoji || '🌸') : '💬';
+              html += `
+                <div class="flex justify-start items-end gap-2 ${shouldAnimate ? 'msg-in-left' : ''}" data-msg-row="${m.id}">
+                  <div class="w-7 h-7 rounded-xl bg-white border border-slate-200/80 shadow-sm flex items-center justify-center text-sm shrink-0 mb-0.5">
+                    ${avatarEmoji}
+                  </div>
+                  <div class="bubble-partner max-w-[78%] sm:max-w-[70%] px-4 py-2.5">
+                    <div class="text-[11px] font-bold text-indigo-600 mb-0.5">${escapeHtml(senderLabel)}</div>
+                    <div class="text-[14px] leading-relaxed break-words text-slate-800">${safeText}</div>
+                    <div class="flex items-center justify-end mt-1">
+                      <span class="text-[10px] font-medium text-slate-400">${timeStr}</span>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }
+          });
+        }
+
+        // System Card when Partner leaves the chat
+        if (state.partnerLeft) {
+          const btnLabel = state.chatMode === 'stranger' ? 'Start Another Chat' : 'Back to Home';
+          html += `
+            <div class="system-card-in my-4 mx-auto max-w-sm rounded-3xl bg-white border border-rose-200/80 shadow-lg shadow-rose-100/60 p-5 text-center">
+              <div class="w-11 h-11 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-2.5">
+                <i data-lucide="user-x" class="w-5 h-5"></i>
+              </div>
+              <p class="text-sm font-extrabold text-slate-900 mb-1">${escapeHtml(state.partnerName || 'Partner')} left the chat</p>
+              <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+                ${state.chatMode === 'stranger'
+                  ? 'Ready to meet someone new? Start another random chat anytime.'
+                  : 'They disconnected from this PIN room. You can wait for them or start a new chat.'}
+              </p>
+              <button
+                type="button"
+                data-start-another="true"
+                class="btn-interactive inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white font-bold text-xs shadow-md shadow-rose-200"
+              >
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                <span>${btnLabel}</span>
+              </button>
+            </div>
+          `;
+        }
+
+        messagesContainer.innerHTML = html;
+        refreshIcons();
+
+        if (scrollToBottom) {
+          messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+      }
+
+      // ==================== SYNC & MESSAGE OPERATIONS ====================
+      function sendPacket(packet) {
+        if (state.chatConn && state.chatConn.open) {
+          try { state.chatConn.send(packet); return true; } catch (e) { return false; }
+        }
+        return false;
+      }
+
+      function persistCurrentRoom() {
+        if (state.chatMode === 'pin' && state.room) {
+          saveRoomData(state.room);
+        }
+      }
+
+      function sendMessage(text) {
+        const clean = text.trim();
+        if (!clean || !state.room) return;
+        if (state.partnerLeft && state.chatMode === 'stranger') return;
+
+        const msg = {
+          id: generateId('m'),
+          senderId: state.profile.uid,
+          senderName: getEffectiveDisplayName(),
+          text: clean,
+          ts: Date.now(),
+          status: 'pending'
+        };
+
+        const sent = sendPacket({ type: 'chat_msg', message: msg });
+        if (sent) msg.status = 'delivered';
+
+        state.revealedDeleteMsgId = null;
+        state.room.messages.push(msg);
+        persistCurrentRoom();
+        renderMessages(true);
+
+        // Send button bounce animation
+        sendIcon.classList.remove('send-fly');
+        void sendIcon.offsetWidth;
+        sendIcon.classList.add('send-fly');
+      }
+
+      function deleteMessage(msgId, isRemote) {
+        if (!state.room) return;
+
+        const target = state.room.messages.find((m) => m.id === msgId);
+        if (!isRemote && target && target.senderId !== state.profile.uid) {
+          showToast('You can only delete your own messages');
+          return;
+        }
+
+        const finalizeDelete = () => {
+          const existed = Boolean(target);
+          state.room.messages = state.room.messages.filter((m) => m.id !== msgId);
+
+          if (!state.room.deletedIds.includes(msgId)) {
+            state.room.deletedIds.push(msgId);
+            if (state.room.deletedIds.length > 500) {
+              state.room.deletedIds = state.room.deletedIds.slice(-500);
+            }
+          }
+
+          state.revealedDeleteMsgId = null;
+          state.lastRenderedMsgCount = state.room.messages.length;
+          persistCurrentRoom();
+          renderMessages(false);
+
+          if (!isRemote) {
+            const sent = sendPacket({ type: 'delete_msg', id: msgId });
+            showToast(sent ? 'Message deleted for both users' : 'Deleted locally (syncs when connected)');
+          } else if (existed) {
+            showToast('Partner deleted a message');
+          }
+        };
+
+        const rowEl = messagesContainer.querySelector('[data-msg-row="' + msgId + '"]');
+        if (rowEl) {
+          rowEl.classList.add('msg-deleting');
+          setTimeout(finalizeDelete, 220);
+        } else {
+          finalizeDelete();
+        }
+      }
+
+      function clearRoomChat(isRemote, remoteClearedAt) {
+        if (!state.room) return;
+        const ts = isRemote && typeof remoteClearedAt === 'number' ? remoteClearedAt : Date.now();
+        state.room.clearedAt = Math.max(state.room.clearedAt || 0, ts);
+        state.room.messages = state.room.messages.filter((m) => m.ts > state.room.clearedAt);
+        state.room.deletedIds = [];
+        state.revealedDeleteMsgId = null;
+        state.lastRenderedMsgCount = 0;
+        persistCurrentRoom();
+        renderMessages(true);
+
+        if (!isRemote) {
+          const sent = sendPacket({ type: 'clear_all', clearedAt: state.room.clearedAt });
+          showToast(sent ? 'Chat cleared for both users' : 'Cleared locally (syncs when connected)');
+        } else {
+          showToast('Partner cleared the chat');
+        }
+      }
+
+      function performSyncMerge(remoteData) {
+        if (!state.room || !remoteData) return;
+
+        const mergedClearedAt = Math.max(state.room.clearedAt || 0, remoteData.clearedAt || 0);
+        state.room.clearedAt = mergedClearedAt;
+
+        const deletedSet = new Set([
+          ...(state.room.deletedIds || []),
+          ...(remoteData.deletedIds || [])
+        ]);
+
+        const msgMap = new Map();
+        const allCandidates = [...(state.room.messages || []), ...(remoteData.messages || [])];
+        allCandidates.forEach((m) => {
+          if (!m || !m.id) return;
+          if (m.ts <= mergedClearedAt) return;
+          if (deletedSet.has(m.id)) return;
+          msgMap.set(m.id, { ...m, status: 'delivered' });
+        });
+
+        state.room.messages = Array.from(msgMap.values()).sort((a, b) => a.ts - b.ts);
+        state.room.deletedIds = Array.from(deletedSet).slice(-500);
+        persistCurrentRoom();
+        renderMessages(true);
+      }
+
+      // ==================== CHAT WEBRTC / PEERJS LOGIC ====================
+      function cleanupChatPeer(notifyPartner) {
+        if (notifyPartner && state.chatConn && state.chatConn.open) {
+          try {
+            state.chatConn.send({
+              type: 'leave_chat',
+              senderName: getEffectiveDisplayName()
+            });
+          } catch (e) {}
+        }
+        const connToClose = state.chatConn;
+        const peerToDestroy = state.chatPeer;
+        state.chatConn = null;
+        state.chatPeer = null;
+        typingBar.classList.add('hidden');
+
+        // Give the leave_chat packet a brief window to flush before closing
+        if (notifyPartner && connToClose) {
+          setTimeout(() => {
+            try { connToClose.close(); } catch (e) {}
+            if (peerToDestroy) {
+              try { peerToDestroy.destroy(); } catch (e) {}
+            }
+          }, 120);
+        } else {
+          if (connToClose) { try { connToClose.close(); } catch (e) {} }
+          if (peerToDestroy) { try { peerToDestroy.destroy(); } catch (e) {} }
+        }
+      }
+
+      function setupChatConnection(conn) {
+        if (state.chatConn && state.chatConn.open && state.chatConn !== conn) {
+          try { conn.close(); } catch (e) {}
+          return;
+        }
+
+        state.chatConn = conn;
+
+        conn.on('open', () => {
+          state.partnerLeft = false;
+          setComposerEnabled(true);
+          updateConnectionUI('connected');
+          showToast('Connected peer-to-peer!');
+
+          sendPacket({
+            type: 'sync',
+            senderName: getEffectiveDisplayName(),
+            messages: state.room.messages,
+            deletedIds: state.room.deletedIds,
+            clearedAt: state.room.clearedAt
+          });
+
+          let changed = false;
+          state.room.messages.forEach((m) => {
+            if (m.status !== 'delivered') {
+              m.status = 'delivered';
+              changed = true;
+            }
+          });
+          if (changed) {
+            persistCurrentRoom();
+            renderMessages(false);
+          }
+        });
+
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+
+          switch (data.type) {
+            case 'sync':
+              if (data.senderName && state.chatMode === 'pin') {
+                state.partnerName = data.senderName;
+                updateConnectionUI('connected');
+              }
+              performSyncMerge(data);
+              break;
+
+            case 'chat_msg':
+              if (data.message && data.message.id) {
+                if (data.message.senderName && state.chatMode === 'pin') {
+                  state.partnerName = data.message.senderName;
+                  updateConnectionUI('connected');
+                }
+                const exists = state.room.messages.some((m) => m.id === data.message.id);
+                if (!exists && !state.room.deletedIds.includes(data.message.id) && data.message.ts > (state.room.clearedAt || 0)) {
+                  state.room.messages.push({ ...data.message, status: 'delivered' });
+                  persistCurrentRoom();
+                  renderMessages(true);
+                }
+                typingBar.classList.add('hidden');
+              }
+              break;
+
+            case 'delete_msg':
+              if (data.id) deleteMessage(data.id, true);
+              break;
+
+            case 'clear_all':
+              clearRoomChat(true, data.clearedAt);
+              break;
+
+            case 'leave_chat':
+              markPartnerLeft(state.chatMode === 'stranger' ? state.partnerName : (data.senderName || state.partnerName));
+              break;
+
+            case 'typing':
+              if (data.isTyping) {
+                typingText.textContent = (data.senderName || state.partnerName || 'Partner') + ' is typing...';
+                typingBar.classList.remove('hidden');
+                clearTimeout(state.partnerTypingTimeout);
+                state.partnerTypingTimeout = setTimeout(() => typingBar.classList.add('hidden'), 2800);
+              } else {
+                typingBar.classList.add('hidden');
+              }
+              break;
+          }
+        });
+
+        conn.on('close', () => {
+          if (state.chatConn === conn) state.chatConn = null;
+          typingBar.classList.add('hidden');
+          if (state.room && !state.partnerLeft) {
+            markPartnerLeft(state.partnerName);
+          }
+        });
+
+        conn.on('error', () => {
+          if (state.room && !state.partnerLeft && (!state.chatConn || !state.chatConn.open)) {
+            updateConnectionUI('disconnected', 'Connection interrupted');
+          }
+        });
+      }
+
+      function connectChatPeer(roomBaseId, forcedSlot) {
+        cleanupChatPeer(false);
+        updateConnectionUI('connecting', 'Connecting P2P...');
+
+        if (typeof window.Peer === 'undefined') {
+          updateConnectionUI('disconnected', 'P2P unavailable — local mode');
+          return;
+        }
+
+        const slotA = roomBaseId + '-slotA';
+        const slotB = roomBaseId + '-slotB';
+
+        function trySlot(slotName) {
+          const myId = slotName === 'a' ? slotA : slotB;
+          const otherId = slotName === 'a' ? slotB : slotA;
+
+          let peer;
+          try {
+            peer = new window.Peer(myId, getPeerConfig());
+          } catch (e) {
+            updateConnectionUI('disconnected', 'Offline — local mode');
+            return;
+          }
+
+          state.chatPeer = peer;
+
+          peer.on('open', () => {
+            updateConnectionUI('waiting');
+            if (slotName === 'b') {
+              setTimeout(() => {
+                if (!state.room || (state.chatConn && state.chatConn.open)) return;
+                try {
+                  const outConn = peer.connect(otherId, { reliable: true });
+                  setupChatConnection(outConn);
+                } catch (e) {}
+              }, forcedSlot ? 400 : 50);
+            }
+          });
+
+          peer.on('connection', setupChatConnection);
+
+          peer.on('disconnected', () => {
+            if (state.room && !state.partnerLeft && (!state.chatConn || !state.chatConn.open)) {
+              updateConnectionUI('disconnected', 'Relay disconnected');
+            }
+          });
+
+          peer.on('error', (err) => {
+            if (!state.room) return;
+            if (err && err.type === 'unavailable-id' && !forcedSlot) {
+              try { peer.destroy(); } catch (e) {}
+              if (slotName === 'a') {
+                trySlot('b');
+              } else {
+                updateConnectionUI('full');
+              }
+            } else if (err && err.type === 'peer-unavailable') {
+              if (forcedSlot === 'b') {
+                setTimeout(() => {
+                  if (state.room && (!state.chatConn || !state.chatConn.open)) {
+                    try {
+                      const retryConn = peer.connect(otherId, { reliable: true });
+                      setupChatConnection(retryConn);
+                    } catch (e) {}
+                  }
+                }, 900);
+              } else {
+                updateConnectionUI('waiting');
+              }
+            } else {
+              updateConnectionUI('disconnected', 'Offline — local mode');
+            }
+          });
+        }
+
+        trySlot(forcedSlot || 'a');
+      }
+
+      // ==================== ROOM NAVIGATION & LEAVE WARNING ====================
+      function enterPinRoom(pin) {
+        if (!/^\d{4}$/.test(pin)) {
+          pinError.textContent = 'Please enter a valid 4-digit PIN (0000–9999).';
+          pinError.classList.remove('hidden');
+          return;
+        }
+
+        pinError.classList.add('hidden');
+        state.profile.customName = displayNameInput.value.trim();
+        saveProfile(state.profile);
+
+        state.chatMode = 'pin';
+        state.currentPin = pin;
+        state.strangerRoomId = null;
+        state.partnerName = 'Partner';
+        state.partnerEmoji = '🌸';
+        state.partnerLeft = false;
+        state.revealedDeleteMsgId = null;
+        state.room = loadRoomData(pin);
+        state.lastRenderedMsgCount = state.room.messages.length;
+
+        headerTitleText.innerHTML = 'PIN <span class="font-mono tracking-widest text-indigo-600">' + pin + '</span>';
+        copyPinBtn.classList.remove('hidden');
+        nextStrangerBtn.classList.add('hidden');
+        setComposerEnabled(true);
+
+        showView(chatView);
+        renderMessages(true);
+        connectChatPeer(ROOM_PREFIX + '-pin-' + pin, null);
+        messageInput.focus();
+      }
+
+      function executeLeaveChat() {
+        cleanupChatPeer(true);
+        state.currentPin = null;
+        state.strangerRoomId = null;
+        state.room = null;
+        state.partnerLeft = false;
+        state.revealedDeleteMsgId = null;
+        showView(homeView);
+        renderSavedRooms();
+      }
+
+      function requestLeaveChat(afterLeaveCallback) {
+        // If partner already left, no warning needed
+        if (state.partnerLeft) {
+          if (typeof afterLeaveCallback === 'function') {
+            afterLeaveCallback();
+          } else {
+            executeLeaveChat();
+          }
+          return;
+        }
+
+        const isConnected = state.chatConn && state.chatConn.open;
+        const msg = isConnected
+          ? 'You are currently chatting with ' + (state.partnerName || 'your partner') + '. Leaving will end the session and notify them.'
+          : (state.chatMode === 'pin'
+            ? 'Leave PIN ' + state.currentPin + '? Your saved messages remain in local storage.'
+            : 'Leave this chat session?');
+
+        openModal(
+          'Leave this chat?',
+          msg,
+          'Stay',
+          'Leave Chat',
+          () => {
+            if (typeof afterLeaveCallback === 'function') {
+              afterLeaveCallback();
+            } else {
+              executeLeaveChat();
+            }
+          }
+        );
+      }
+
+      // ==================== LONG-PRESS / LONG-CLICK HANDLERS ====================
+      function cancelPressTimer() {
+        if (state.pressTimer) {
+          clearTimeout(state.pressTimer);
+          state.pressTimer = null;
+        }
+        if (state.pressingEl) {
+          state.pressingEl.classList.remove('pressing');
+          state.pressingEl = null;
+        }
+      }
+
+      function startLongPress(bubbleEl) {
+        cancelPressTimer();
+        const msgId = bubbleEl.getAttribute('data-own-bubble');
+        if (!msgId) return;
+        state.pressingEl = bubbleEl;
+        bubbleEl.classList.add('pressing');
+
+        state.pressTimer = setTimeout(() => {
+          bubbleEl.classList.remove('pressing');
+          state.pressingEl = null;
+          state.pressTimer = null;
+          state.revealedDeleteMsgId = (state.revealedDeleteMsgId === msgId) ? null : msgId;
+          renderMessages(false);
+          if (state.revealedDeleteMsgId && navigator.vibrate) {
+            try { navigator.vibrate(25); } catch (e) {}
+          }
+        }, LONG_PRESS_MS);
+      }
+
+      messagesContainer.addEventListener('mousedown', (e) => {
+        const bubble = e.target.closest('[data-own-bubble]');
+        if (bubble && e.button === 0) startLongPress(bubble);
+      });
+
+      messagesContainer.addEventListener('mouseup', cancelPressTimer);
+      messagesContainer.addEventListener('mouseleave', cancelPressTimer);
+
+      messagesContainer.addEventListener('touchstart', (e) => {
+        const bubble = e.target.closest('[data-own-bubble]');
+        if (bubble) startLongPress(bubble);
+      }, { passive: true });
+
+      messagesContainer.addEventListener('touchend', cancelPressTimer);
+      messagesContainer.addEventListener('touchcancel', cancelPressTimer);
+      messagesContainer.addEventListener('touchmove', cancelPressTimer);
+
+      messagesContainer.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-delete-msg]');
+        if (delBtn) {
+          const msgId = delBtn.getAttribute('data-delete-msg');
+          if (msgId) deleteMessage(msgId, false);
+          return;
+        }
+        const startAnotherBtn = e.target.closest('[data-start-another]');
+        if (startAnotherBtn) {
+          cleanupChatPeer(false);
+          state.room = null;
+          state.partnerLeft = false;
+          if (state.chatMode === 'stranger') {
+            startStrangerSearch();
+          } else {
+            showView(homeView);
+            renderSavedRooms();
+          }
+          return;
+        }
+        if (!e.target.closest('[data-own-bubble]') && state.revealedDeleteMsgId) {
+          state.revealedDeleteMsgId = null;
+          renderMessages(false);
+        }
+      });
+
+      messagesContainer.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('[data-own-bubble]')) e.preventDefault();
+      });
+
+      // ==================== EVENT LISTENERS ====================
+      shuffleFlowerBtn.addEventListener('click', () => {
+        shuffleFlowerIcon.classList.remove('spin-once');
+        void shuffleFlowerIcon.offsetWidth;
+        shuffleFlowerIcon.classList.add('spin-once');
+
+        const next = pickRandomFlower();
+        state.profile.flowerName = next.name;
+        state.profile.flowerEmoji = next.emoji;
+        saveProfile(state.profile);
+        updateFlowerUI();
+        if (state.lobbyHubConn && state.lobbyHubConn.open) {
+          try {
+            state.lobbyHubConn.send({
+              type: 'hello',
+              name: state.profile.flowerName,
+              emoji: state.profile.flowerEmoji
+            });
+          } catch (e) {}
+        }
+        showToast('Nickname: ' + next.emoji + ' ' + next.name);
+      });
+
+      strangerModeBtn.addEventListener('click', startStrangerSearch);
+
+      roomModeBtn.addEventListener('click', () => {
+        showView(pinView);
+        pinInputs[0].focus();
+      });
+
+      backFromPinBtn.addEventListener('click', () => {
+        showView(homeView);
+        renderSavedRooms();
+      });
+
+      cancelMatchBtn.addEventListener('click', () => {
+        cancelStrangerSearch();
+        showView(homeView);
+        renderSavedRooms();
+      });
+
+      pinInputs.forEach((input, idx) => {
+        input.addEventListener('input', (e) => {
+          const val = e.target.value.replace(/\D/g, '');
+          e.target.value = val.slice(-1);
+          pinError.classList.add('hidden');
+          if (e.target.value && idx < pinInputs.length - 1) pinInputs[idx + 1].focus();
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !e.target.value && idx > 0) pinInputs[idx - 1].focus();
+          else if (e.key === 'ArrowLeft' && idx > 0) pinInputs[idx - 1].focus();
+          else if (e.key === 'ArrowRight' && idx < pinInputs.length - 1) pinInputs[idx + 1].focus();
+          else if (e.key === 'Enter') enterPinRoom(getPinFromInputs());
+        });
+
+        input.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const pasted = (e.clipboardData || window.clipboardData).getData('text');
+          const digits = pasted.replace(/\D/g, '').slice(0, 4);
+          if (digits) {
+            setPinInputs(digits);
+            pinInputs[Math.min(digits.length, 3)].focus();
+          }
+        });
+      });
+
+      randomPinBtn.addEventListener('click', () => {
+        setPinInputs(String(Math.floor(1000 + Math.random() * 9000)));
+      });
+
+      joinPinBtn.addEventListener('click', () => enterPinRoom(getPinFromInputs()));
+
+      savedRoomsList.addEventListener('click', (e) => {
+        const openBtn = e.target.closest('[data-open-pin]');
+        if (openBtn) {
+          const pin = openBtn.getAttribute('data-open-pin');
+          setPinInputs(pin);
+          enterPinRoom(pin);
+          return;
+        }
+        const delBtn = e.target.closest('[data-delete-room]');
+        if (delBtn) {
+          const pin = delBtn.getAttribute('data-delete-room');
+          openModal(
+            'Delete PIN ' + pin + ' locally?',
+            'This removes saved messages for PIN ' + pin + ' from this browser. To also clear it on your partner\'s device, enter the room and use Clear.',
+            'Cancel',
+            'Delete Local Copy',
+            () => {
+              safeRemoveItem(STORAGE_PREFIX + pin);
+              renderSavedRooms();
+              showToast('Removed local history for PIN ' + pin);
+            }
+          );
+        }
+      });
+
+      wipeAllStorageBtn.addEventListener('click', () => {
+        openModal(
+          'Wipe all local storage?',
+          'This permanently deletes all saved PinChat rooms from this browser.',
+          'Cancel',
+          'Wipe All',
+          () => {
+            safeListRoomKeys().forEach(safeRemoveItem);
+            renderSavedRooms();
+            showToast('All local chat history cleared');
+          }
+        );
+      });
+
+      // Chat controls with leave warning
+      leaveRoomBtn.addEventListener('click', () => requestLeaveChat());
+
+      nextStrangerBtn.addEventListener('click', () => {
+        requestLeaveChat(() => {
+          cleanupChatPeer(true);
+          state.room = null;
+          state.partnerLeft = false;
+          startStrangerSearch();
+        });
+      });
+
+      copyPinBtn.addEventListener('click', () => {
+        if (state.currentPin) copyTextToClipboard(state.currentPin);
+      });
+
+      copyShareBtn.addEventListener('click', () => {
+        if (state.currentPin) copyTextToClipboard(state.currentPin);
+      });
+
+      reconnectBtn.addEventListener('click', () => {
+        if (state.chatMode === 'pin' && state.currentPin) {
+          connectChatPeer(ROOM_PREFIX + '-pin-' + state.currentPin, null);
+        } else if (state.chatMode === 'stranger' && state.strangerRoomId) {
+          connectChatPeer(state.strangerRoomId, null);
+        }
+      });
+
+      clearChatBtn.addEventListener('click', () => {
+        if (!state.room) return;
+        const label = state.chatMode === 'stranger' ? 'this chat' : 'PIN ' + state.currentPin;
+        openModal(
+          'Clear chat for both users?',
+          'All messages in ' + label + ' will be removed from both browsers.',
+          'Cancel',
+          'Clear for Both',
+          () => clearRoomChat(false)
+        );
+      });
+
+      messageForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = messageInput.value;
+        if (!text.trim()) return;
+        sendMessage(text);
+        messageInput.value = '';
+        messageInput.style.height = 'auto';
+        sendPacket({ type: 'typing', isTyping: false });
+      });
+
+      messageInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          messageForm.dispatchEvent(new Event('submit'));
+        }
+      });
+
+      messageInput.addEventListener('input', () => {
+        messageInput.style.height = 'auto';
+        messageInput.style.height = Math.min(messageInput.scrollHeight, 128) + 'px';
+
+        const now = Date.now();
+        if (now - state.lastTypingSent > 1200) {
+          state.lastTypingSent = now;
+          sendPacket({
+            type: 'typing',
+            isTyping: messageInput.value.trim().length > 0,
+            senderName: getEffectiveDisplayName()
+          });
+        }
+      });
+
+      modalCancelBtn.addEventListener('click', closeModal);
+      modalConfirmBtn.addEventListener('click', () => {
+        const fn = state.pendingModalAction;
+        closeModal();
+        if (typeof fn === 'function') fn();
+      });
+      confirmModal.addEventListener('click', (e) => {
+        if (e.target === confirmModal) closeModal();
+      });
+
+      window.addEventListener('beforeunload', (e) => {
+        if (state.room && state.chatConn && state.chatConn.open) {
+          try {
+            state.chatConn.send({ type: 'leave_chat', senderName: getEffectiveDisplayName() });
+          } catch (err) {}
+          e.preventDefault();
+          e.returnValue = '';
+        }
+        cleanupLobby();
+      });
+
+      // ==================== INITIALIZE ====================
+      displayNameInput.value = state.profile.customName || '';
+      updateFlowerUI();
+      updateOnlineCountUI(1);
+      renderSavedRooms();
+      refreshIcons();
+      initLobby();
+    })();
+  </script>
+</body>
+</html>
